@@ -31,6 +31,21 @@ jobs:
           rustup toolchain install stable --profile minimal
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang cmake nasm perl pkg-config libssl-dev iproute2
+      - name: Adapt the simulated request fixture to the v0.14 router API
+        working-directory: ${{ runner.temp }}/candidate
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          path = Path("crates/dexdo/src/cli/buyer/issue_185_test.rs")
+          old = "let mut router = dexdo::buyer::api::router(state, false);"
+          new = "let mut router = dexdo::buyer::api::router(state);"
+          source = path.read_text()
+          assert source.count(old) == 1
+          path.write_text(source.replace(old, new))
+          PY
+          test "$(git diff --name-only)" = crates/dexdo/src/cli/buyer/issue_185_test.rs
+          git diff --check
+          printf '%s\n' 'Test fixture only: adapt router(state, false) to current router(state); production code unchanged.' >> "$GITHUB_STEP_SUMMARY"
       - name: Compile locked test binaries
         working-directory: ${{ runner.temp }}/candidate
         run: cargo +stable test --locked -p dexdo --bin dexdo --lib --no-run
