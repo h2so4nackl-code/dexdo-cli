@@ -25,7 +25,7 @@ jobs:
           pinned=321b460eff6a59eb1626ee8fd28780d2707eeecf
           git fetch --depth=1 https://github.com/gosh-sh/dexdo-cli.git refs/pull/186/merge
           test "$(git rev-parse FETCH_HEAD)" = "$pinned"
-          test "$(git show -s --format=%P "$pinned")" = '01de964ee7b267fa17fe3ee15e82894309098ad8 baa87edcb80a4be9afca9446004c92ed106bd0a2'
+          test "$(git cat-file -p "$pinned" | sed -n 's/^parent //p' | paste -sd ' ' -)" = '01de964ee7b267fa17fe3ee15e82894309098ad8 baa87edcb80a4be9afca9446004c92ed106bd0a2'
           git worktree add --detach "$RUNNER_TEMP/candidate" "$pinned"
           printf 'Main 01de964, PR head baa87ed, GitHub merge candidate 321b460\n' >> "$GITHUB_STEP_SUMMARY"
           rustup toolchain install stable --profile minimal
