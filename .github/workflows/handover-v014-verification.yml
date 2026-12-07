@@ -1,0 +1,54 @@
+name: DEX.DO v0.14 funded-handover verification
+on:
+  push:
+    branches: [ci/handover-v014-verification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  defensive-regressions:
+    if: github.repository == 'h2so4nackl-code/dexdo-cli'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_BUILD_JOBS: "2"
+      CARGO_PROFILE_DEV_DEBUG: "0"
+      CARGO_PROFILE_TEST_DEBUG: "0"
+      PROPTEST_CASES: "64"
+      PROPTEST_RNG_SEED: "185"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Fetch and verify the exact merge candidate
+        run: |
+          pinned=321b460eff6a59eb1626ee8fd28780d2707eeecf
+          git fetch --depth=1 https://github.com/gosh-sh/dexdo-cli.git refs/pull/186/merge
+          test "$(git rev-parse FETCH_HEAD)" = "$pinned"
+          test "$(git show -s --format=%P "$pinned")" = '01de964ee7b267fa17fe3ee15e82894309098ad8 baa87edcb80a4be9afca9446004c92ed106bd0a2'
+          git worktree add --detach "$RUNNER_TEMP/candidate" "$pinned"
+          printf 'Main 01de964, PR head baa87ed, GitHub merge candidate 321b460\n' >> "$GITHUB_STEP_SUMMARY"
+          rustup toolchain install stable --profile minimal
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang cmake nasm perl pkg-config libssl-dev iproute2
+      - name: Compile locked test binaries
+        working-directory: ${{ runner.temp }}/candidate
+        run: cargo +stable test --locked -p dexdo --bin dexdo --lib --no-run
+      - name: Run existing regressions with loopback only
+        working-directory: ${{ runner.temp }}/candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          for filter in issue_185 on_demand keep_open_2148 buyer_journal buyer_submit journal_closure_1474 lib:on_demand; do
+            log="$(mktemp)"
+            cargo_bin="$(command -v cargo)"
+            sudo --preserve-env=PATH,CARGO_HOME,RUSTUP_HOME,CARGO_BUILD_JOBS,CARGO_PROFILE_DEV_DEBUG,CARGO_PROFILE_TEST_DEBUG,PROPTEST_CASES,PROPTEST_RNG_SEED \
+              unshare --net -- bash -c '
+                set -euo pipefail
+                ip link set lo up
+                target=(--bin dexdo)
+                case "$3" in lib:*) target=(--lib);; esac
+                exec runuser -u "$1" -- "$2" +stable test --offline --locked -p dexdo "${target[@]}" "${3#lib:}" -- --test-threads=1
+              ' _ "$(id -un)" "$cargo_bin" "$filter" 2>&1 | tee "$log"
+            grep -E 'test result: ok\. [1-9][0-9]* passed;' "$log" | sed "s/^/$filter: /" >> "$GITHUB_STEP_SUMMARY"
+          done
